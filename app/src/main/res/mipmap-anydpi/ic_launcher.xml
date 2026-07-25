@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Legacy launcher icon fallback for API 24-25 (pre-adaptive icon).
+     Uses a simple vector that works as a flat icon on older launchers. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Background circle -->
+    <path
+        android:fillColor="#006874"
+        android:pathData="M24,0 A24,24 0 1,1 24,48 A24,24 0 1,1 24,0 Z" />
+    <!-- Simple book shape -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,10 L12,38 C12,39.1 12.9,40 14,40 L34,40 C35.1,40 36,39.1 36,38 L36,10 C36,8.9 35.1,8 34,8 L14,8 C12.9,8 12,8.9 12,10 Z" />
+    <!-- Spine -->
+    <path
+        android:fillColor="#97F0FF"
+        android:pathData="M12,8 L17,8 L17,40 L12,40 C11.4,40 11,39.6 11,39 L11,9 C11,8.4 11.4,8 12,8 Z" />
+    <!-- Rs text lines -->
+    <path
+        android:strokeColor="#006874"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M21,17 L29,17 M21,21 L29,21 M21,27 L21,37 M21,27 L26,27 C27.7,27 29,25.7 29,24 C29,22.3 27.7,21 26,21 L21,21 M21,31 L30,37" />
+</vector>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        This XML theme only sets the base window config (NoActionBar).
+        All visual styling (colors, typography, shapes) is handled entirely
+        by the Compose AppTheme defined in ui/theme/Theme.kt.
+        Theme.AppCompat.Light.NoActionBar is already available transitively
+        via activity-compose — no extra XML dependency needed.
+    -->
+    <style name="Theme.TuitionFeeManager" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
+    </style>
+</resources>
