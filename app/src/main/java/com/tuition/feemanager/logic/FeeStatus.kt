@@ -85,7 +85,12 @@ fun computeFeeStatus(
     // Student hasn't reached first due date yet
     if (today.isBefore(first)) {
         val cycleKey = first.format(CYCLE_KEY_FMT)
-        return FeeStatus(FeeState.UPCOMING, cycleKey, first)
+        // Check if they already paid in advance for the upcoming cycle
+        val paidInAdvance = payments.any { it.forCycleKey == cycleKey }
+        return if (paidInAdvance)
+            FeeStatus(FeeState.PAID, cycleKey, first)
+        else
+            FeeStatus(FeeState.UPCOMING, cycleKey, first)
     }
 
     val dueDate = currentCycleDueDate(joiningDate, today)
@@ -126,14 +131,24 @@ fun buildMonthHistory(
     today: LocalDate = LocalDate.now()
 ): List<MonthHistory> {
     val first = firstDueDate(student.joiningDate)
-    if (today.isBefore(first)) return emptyList()
-
     val paymentMap = payments.associateBy { it.forCycleKey }
     val cycleDay = student.joiningDate.dayOfMonth
     val graceDays = student.gracePeriodDays.toLong()
-
     val result = mutableListOf<MonthHistory>()
+
+    // If today is before the first due date, only show history if advance payment was made
+    if (today.isBefore(first)) {
+        val key = first.format(CYCLE_KEY_FMT)
+        val payment = paymentMap[key]
+        if (payment != null) {
+            result.add(MonthHistory(key, first, FeeState.PAID, payment, 0))
+        }
+        return result
+    }
+
+
     var cycleDue = first
+
 
     while (!cycleDue.isAfter(today)) {
         val key = cycleDue.format(CYCLE_KEY_FMT)

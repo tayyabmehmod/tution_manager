@@ -48,9 +48,8 @@ fun StudentListScreen(
     val paidCount    = rows.count { it.status.state == FeeState.PAID }
 
     // Financial totals for current month
-    val totalExpected  = rows.filter {
-        it.status.state != FeeState.UPCOMING || rows.any { r -> r.status.state != FeeState.UPCOMING }
-    }.sumOf { it.student.monthlyFee }
+    // totalExpected = all students' monthly fees (what should be collected each month)
+    val totalExpected  = rows.sumOf { it.student.monthlyFee }
     val totalCollected = rows.filter { it.status.state == FeeState.PAID }
         .sumOf { it.student.monthlyFee }
     val totalPending   = totalExpected - totalCollected
