@@ -30,6 +30,10 @@ class MainViewModel(private val repo: FeeRepository) : ViewModel() {
         }
     }
 
+    fun updateStudent(student: Student) {
+        viewModelScope.launch { repo.updateStudent(student) }
+    }
+
     fun deleteStudent(student: Student) {
         viewModelScope.launch { repo.deleteStudent(student) }
     }
@@ -39,6 +43,12 @@ class MainViewModel(private val repo: FeeRepository) : ViewModel() {
             repo.recordPayment(
                 Payment(studentId = student.id, forCycleKey = cycleKey, amountPaid = amount, datePaid = LocalDate.now())
             )
+        }
+    }
+
+    fun markUnpaid(student: Student, cycleKey: String) {
+        viewModelScope.launch {
+            repo.removePayment(student.id, cycleKey)
         }
     }
 

@@ -44,6 +44,8 @@ fun AppNavHost(viewModel: MainViewModel) {
                     row = row,
                     payments = payments,
                     onMarkPaid = { cycleKey, amount -> viewModel.markPaid(row.student, cycleKey, amount) },
+                    onMarkUnpaid = { cycleKey -> viewModel.markUnpaid(row.student, cycleKey) },
+                    onUpdateStudent = { updated -> viewModel.updateStudent(updated) },
                     onDelete = {
                         viewModel.deleteStudent(row.student)
                         navController.popBackStack()

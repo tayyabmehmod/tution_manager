@@ -13,4 +13,5 @@ class FeeRepository(private val db: AppDatabase) {
     fun paymentsFor(studentId: Int): Flow<List<Payment>> = db.paymentDao().getForStudent(studentId)
 
     suspend fun recordPayment(payment: Payment) = db.paymentDao().insert(payment)
+    suspend fun removePayment(studentId: Int, cycleKey: String) = db.paymentDao().deletePaymentForCycle(studentId, cycleKey)
 }

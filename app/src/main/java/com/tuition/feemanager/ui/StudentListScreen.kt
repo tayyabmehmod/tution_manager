@@ -353,7 +353,7 @@ private fun StudentRowCard(row: StudentRow, onClick: () -> Unit) {
                 Text(row.student.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "Rs. ${row.student.monthlyFee}/month",
+                    "Rs. ${row.student.monthlyFee}/month  ·  ${row.status.cycleRangeText}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

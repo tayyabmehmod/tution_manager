@@ -7,9 +7,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Upcoming
@@ -23,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tuition.feemanager.data.Payment
+import com.tuition.feemanager.data.Student
 import com.tuition.feemanager.logic.FeeState
 import com.tuition.feemanager.logic.MonthHistory
 import com.tuition.feemanager.logic.buildMonthHistory
@@ -38,10 +42,14 @@ fun StudentDetailScreen(
     row: StudentRow,
     payments: List<Payment>,
     onMarkPaid: (cycleKey: String, amount: Double) -> Unit,
+    onMarkUnpaid: (cycleKey: String) -> Unit,
+    onUpdateStudent: (Student) -> Unit,
     onDelete: () -> Unit,
     onBack: () -> Unit
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showEditStudentDialog by remember { mutableStateOf(false) }
+    var showCustomMonthDialog by remember { mutableStateOf(false) }
 
     // Build full month-by-month history
     val monthHistory = remember(row.student, payments) {
@@ -75,6 +83,36 @@ fun StudentDetailScreen(
         )
     }
 
+    // Edit Student Dialog
+    if (showEditStudentDialog) {
+        EditStudentDialog(
+            student = row.student,
+            onDismiss = { showEditStudentDialog = false },
+            onConfirm = { updated ->
+                showEditStudentDialog = false
+                onUpdateStudent(updated)
+            }
+        )
+    }
+
+    // Custom Month Payment Dialog
+    if (showCustomMonthDialog) {
+        val initialKey = if (row.status.state == FeeState.PAID) {
+            row.status.nextCycleKey ?: row.status.cycleKey
+        } else {
+            row.status.cycleKey
+        }
+        CustomMonthPaymentDialog(
+            initialCycleKey = initialKey,
+            monthlyFee = row.student.monthlyFee,
+            onDismiss = { showCustomMonthDialog = false },
+            onConfirm = { cycleKey, amount ->
+                showCustomMonthDialog = false
+                onMarkPaid(cycleKey, amount)
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -85,6 +123,13 @@ fun StudentDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showEditStudentDialog = true }) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Edit student details",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(onClick = { showDeleteDialog = true }) {
                         Icon(
                             Icons.Default.Delete,
@@ -108,24 +153,57 @@ fun StudentDetailScreen(
             Spacer(Modifier.height(16.dp))
 
             // ── Status card ──────────────────────────────────────────────────
-            StatusCard(row)
+            StatusCard(row, onEditClick = { showEditStudentDialog = true })
 
             Spacer(Modifier.height(16.dp))
 
-            // ── Mark as Paid button (shown for upcoming/due/overdue — not if already paid) ──
-            if (row.status.state != FeeState.PAID) {
-                Button(
-                    onClick = { onMarkPaid(row.status.cycleKey, row.student.monthlyFee) },
+            // ── Action Buttons (Mark Paid / Next Month / Custom Month / Mark Unpaid) ──
+            Column(Modifier.fillMaxWidth()) {
+                if (row.status.state != FeeState.PAID) {
+                    Button(
+                        onClick = { onMarkPaid(row.status.cycleKey, row.student.monthlyFee) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val label = when (row.status.state) {
+                            FeeState.UPCOMING -> "Pay in Advance  ·  Rs. ${row.student.monthlyFee}"
+                            else              -> "Mark as Paid  ·  Rs. ${row.student.monthlyFee}"
+                        }
+                        Text(label)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                } else {
+                    if (row.status.nextCycleKey != null && row.status.nextCycleRangeText != null) {
+                        Button(
+                            onClick = { onMarkPaid(row.status.nextCycleKey, row.student.monthlyFee) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Pay Next Cycle (${row.status.nextCycleRangeText})  ·  Rs. ${row.student.monthlyFee}")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    OutlinedButton(
+                        onClick = { onMarkUnpaid(row.status.cycleKey) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                    ) {
+                        Text("Mark ${row.status.cycleRangeText} as Unpaid")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                // Button to manually enter/select custom month payment
+                OutlinedButton(
+                    onClick = { showCustomMonthDialog = true },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val label = when (row.status.state) {
-                        FeeState.UPCOMING -> "Pay in Advance  ·  Rs. ${row.student.monthlyFee}"
-                        else              -> "Mark as Paid  ·  Rs. ${row.student.monthlyFee}"
-                    }
-                    Text(label)
+                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Select / Edit Custom Payment Month...")
                 }
-                Spacer(Modifier.height(16.dp))
             }
+
+            Spacer(Modifier.height(16.dp))
 
             // ── Payment history header ───────────────────────────────────────
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -155,7 +233,8 @@ fun StudentDetailScreen(
                         MonthHistoryItem(
                             entry = entry,
                             monthlyFee = row.student.monthlyFee,
-                            onMarkPaid = onMarkPaid
+                            onMarkPaid = onMarkPaid,
+                            onMarkUnpaid = onMarkUnpaid
                         )
                     }
                 }
@@ -167,7 +246,7 @@ fun StudentDetailScreen(
 // ─── Status Card ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun StatusCard(row: StudentRow) {
+private fun StatusCard(row: StudentRow, onEditClick: () -> Unit) {
     val (stateLabel, stateColor, containerColor) = when (row.status.state) {
         FeeState.PAID     -> Triple("Paid",               Color(0xFF2E7D32), Color(0xFFE8F5E9))
         FeeState.DUE      -> Triple("Due",                Color(0xFFF57C00), Color(0xFFFFF3E0))
@@ -196,25 +275,27 @@ private fun StatusCard(row: StudentRow) {
                     style = MaterialTheme.typography.labelMedium,
                     color = stateColor.copy(alpha = 0.8f)
                 )
-                Badge(containerColor = stateColor) {
-                    Text(
-                        stateLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        color = Color.White
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Badge(containerColor = stateColor) {
+                        Text(
+                            stateLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            color = Color.White
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = stateColor.copy(alpha = 0.2f))
             Spacer(Modifier.height(8.dp))
             DetailRow("Monthly Fee", "Rs. ${row.student.monthlyFee}")
-            DetailRow("Joining Date", row.student.joiningDate.toString())
-            DetailRow("First Due Date", row.status.dueDate.let {
-                // Show the actual first due date from joining
-                row.student.joiningDate.plusMonths(1).toString()
-            })
-            DetailRow("Current Cycle Due", row.status.dueDate.toString())
+            DetailRow("Joining Date", row.student.joiningDate.format(PAID_DATE_FMT))
+            DetailRow("Current Cycle", row.status.cycleRangeText)
+            DetailRow("Cycle Due Date", row.status.dueDate.format(PAID_DATE_FMT))
+            row.status.nextCycleRangeText?.let {
+                DetailRow("Next Cycle", it)
+            }
             row.student.phone?.let { DetailRow("Phone", it) }
         }
     }
@@ -233,13 +314,171 @@ private fun DetailRow(label: String, value: String) {
     }
 }
 
+// ─── Dialogs ─────────────────────────────────────────────────────────────────
+
+@Composable
+private fun CustomMonthPaymentDialog(
+    initialCycleKey: String,
+    monthlyFee: Double,
+    onDismiss: () -> Unit,
+    onConfirm: (cycleKey: String, amount: Double) -> Unit
+) {
+    var cycleKeyText by remember { mutableStateOf(initialCycleKey) }
+    var amountText by remember { mutableStateOf(monthlyFee.toString()) }
+    var submitted by remember { mutableStateOf(false) }
+
+    val cycleKeyValid = remember(cycleKeyText) {
+        cycleKeyText.matches(Regex("""\d{4}-(0[1-9]|1[0-2])"""))
+    }
+    val amountValid = remember(amountText) {
+        amountText.toDoubleOrNull()?.let { it > 0 } ?: false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Select / Edit Payment Month") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Manually enter or edit the payment month (YYYY-MM) and amount.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = cycleKeyText,
+                    onValueChange = { cycleKeyText = it },
+                    label = { Text("Payment Month (YYYY-MM)") },
+                    placeholder = { Text("e.g. 2026-08") },
+                    isError = submitted && !cycleKeyValid,
+                    supportingText = if (submitted && !cycleKeyValid) ({ Text("Format must be YYYY-MM (e.g. 2026-08)") }) else null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Amount Paid (Rs.)") },
+                    prefix = { Text("Rs. ") },
+                    isError = submitted && !amountValid,
+                    supportingText = if (submitted && !amountValid) ({ Text("Enter a valid positive amount") }) else null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    submitted = true
+                    if (cycleKeyValid && amountValid) {
+                        onConfirm(cycleKeyText.trim(), amountText.toDouble()!!)
+                    }
+                }
+            ) { Text("Record Payment") }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun EditStudentDialog(
+    student: Student,
+    onDismiss: () -> Unit,
+    onConfirm: (Student) -> Unit
+) {
+    var name by remember { mutableStateOf(student.name) }
+    var phone by remember { mutableStateOf(student.phone ?: "") }
+    var joiningDateText by remember { mutableStateOf(student.joiningDate.toString()) }
+    var feeText by remember { mutableStateOf(student.monthlyFee.toString()) }
+    var graceText by remember { mutableStateOf(student.gracePeriodDays.toString()) }
+    var submitted by remember { mutableStateOf(false) }
+
+    val nameValid = name.isNotBlank()
+    val joiningDate = runCatching { LocalDate.parse(joiningDateText) }.getOrNull()
+    val fee = feeText.toDoubleOrNull()
+    val grace = graceText.toIntOrNull() ?: 5
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Student Details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Student Name *") },
+                    isError = submitted && !nameValid,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Phone (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = joiningDateText,
+                    onValueChange = { joiningDateText = it },
+                    label = { Text("Joining Date (YYYY-MM-DD) *") },
+                    isError = submitted && joiningDate == null,
+                    supportingText = if (submitted && joiningDate == null) ({ Text("Invalid date format (e.g. 2026-07-15)") }) else null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = feeText,
+                    onValueChange = { feeText = it },
+                    label = { Text("Monthly Fee (Rs.) *") },
+                    prefix = { Text("Rs. ") },
+                    isError = submitted && (fee == null || fee <= 0),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = graceText,
+                    onValueChange = { graceText = it.filter { c -> c.isDigit() } },
+                    label = { Text("Grace Period (days)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    submitted = true
+                    if (nameValid && joiningDate != null && fee != null && fee > 0) {
+                        onConfirm(
+                            student.copy(
+                                name = name.trim(),
+                                phone = phone.trim().ifBlank { null },
+                                joiningDate = joiningDate,
+                                monthlyFee = fee,
+                                gracePeriodDays = grace
+                            )
+                        )
+                    }
+                }
+            ) { Text("Save Changes") }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
 // ─── Month History Item ───────────────────────────────────────────────────────
 
 @Composable
 private fun MonthHistoryItem(
     entry: MonthHistory,
     monthlyFee: Double,
-    onMarkPaid: (cycleKey: String, amount: Double) -> Unit
+    onMarkPaid: (cycleKey: String, amount: Double) -> Unit,
+    onMarkUnpaid: (cycleKey: String) -> Unit
 ) {
     val (bgColor, badgeColor, badgeText, icon) = when (entry.state) {
         FeeState.PAID -> Quad(
@@ -268,8 +507,6 @@ private fun MonthHistoryItem(
         )
     }
 
-    val canMarkPaid = entry.state == FeeState.OVERDUE || entry.state == FeeState.DUE
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -290,7 +527,7 @@ private fun MonthHistoryItem(
                 // Left: month label + date info
                 Column(Modifier.weight(1f)) {
                     Text(
-                        entry.dueDate.format(DISPLAY_MONTH_FMT),
+                        entry.cycleRangeText,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -348,11 +585,30 @@ private fun MonthHistoryItem(
                 }
             }
 
-            // ── Per-month Mark as Paid button (only for unpaid past/current months) ──
-            if (canMarkPaid) {
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = badgeColor.copy(alpha = 0.25f))
-                Spacer(Modifier.height(8.dp))
+            // ── Per-month Action Button ──
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = badgeColor.copy(alpha = 0.25f))
+            Spacer(Modifier.height(8.dp))
+
+            if (entry.state == FeeState.PAID) {
+                OutlinedButton(
+                    onClick = { onMarkUnpaid(entry.cycleKey) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                ) {
+                    Icon(
+                        Icons.Outlined.Cancel,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Mark ${entry.cycleRangeText} as Unpaid",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            } else {
                 OutlinedButton(
                     onClick = { onMarkPaid(entry.cycleKey, monthlyFee) },
                     modifier = Modifier.fillMaxWidth(),
@@ -365,8 +621,10 @@ private fun MonthHistoryItem(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
+                    val actionLabel = if (entry.state == FeeState.UPCOMING) "Pay in Advance · Rs. $monthlyFee"
+                    else "Mark ${entry.cycleRangeText} as Paid · Rs. $monthlyFee"
                     Text(
-                        "Mark ${entry.dueDate.format(DISPLAY_MONTH_FMT)} as Paid · Rs. $monthlyFee",
+                        actionLabel,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }

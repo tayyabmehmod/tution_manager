@@ -34,4 +34,7 @@ interface PaymentDao {
 
     @Delete
     suspend fun delete(payment: Payment)
+
+    @Query("DELETE FROM payments WHERE studentId = :studentId AND forCycleKey = :cycleKey")
+    suspend fun deletePaymentForCycle(studentId: Int, cycleKey: String)
 }

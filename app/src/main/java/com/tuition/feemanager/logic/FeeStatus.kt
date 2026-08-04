@@ -9,23 +9,51 @@ import java.time.temporal.ChronoUnit
 
 enum class FeeState { UPCOMING, PAID, DUE, OVERDUE }
 
+/**
+ * Formats a cycle date range, e.g. "21 Jul – 21 Aug 2026".
+ */
+fun formatCycleRange(startDate: LocalDate, endDate: LocalDate): String {
+    val startFmt = DateTimeFormatter.ofPattern("d MMM")
+    val endFmt = DateTimeFormatter.ofPattern("d MMM yyyy")
+    return if (startDate.year == endDate.year) {
+        "${startDate.format(startFmt)} – ${endDate.format(endFmt)}"
+    } else {
+        val startWithYearFmt = DateTimeFormatter.ofPattern("d MMM yyyy")
+        "${startDate.format(startWithYearFmt)} – ${endDate.format(endFmt)}"
+    }
+}
+
 data class FeeStatus(
     val state: FeeState,
     val cycleKey: String,
-    val dueDate: LocalDate,
-    val daysOverdue: Long = 0
-)
+    val dueDate: LocalDate,       // start of cycle (joining day)
+    val cycleEndDate: LocalDate,  // end of cycle (joining day next month)
+    val daysOverdue: Long = 0,
+    val nextCycleKey: String? = null,
+    val nextDueDate: LocalDate? = null,
+    val nextCycleEndDate: LocalDate? = null
+) {
+    val cycleRangeText: String
+        get() = formatCycleRange(dueDate, cycleEndDate)
+
+    val nextCycleRangeText: String?
+        get() = if (nextDueDate != null && nextCycleEndDate != null) formatCycleRange(nextDueDate, nextCycleEndDate) else null
+}
 
 /**
  * Represents one entry in the full month-by-month payment history.
  */
 data class MonthHistory(
-    val cycleKey: String,       // e.g. "2026-08"
-    val dueDate: LocalDate,     // first day student owes for this cycle
-    val state: FeeState,        // PAID, OVERDUE (delayed), DUE, UPCOMING
+    val cycleKey: String,          // e.g. "2026-07"
+    val dueDate: LocalDate,        // start of cycle (joining day)
+    val cycleEndDate: LocalDate,   // end of cycle (joining day next month)
+    val state: FeeState,           // PAID, OVERDUE (delayed), DUE, UPCOMING
     val payment: Payment? = null, // non-null when paid
-    val daysDelayed: Long = 0   // how many days overdue (if OVERDUE)
-)
+    val daysDelayed: Long = 0      // how many days overdue (if OVERDUE)
+) {
+    val cycleRangeText: String
+        get() = formatCycleRange(dueDate, cycleEndDate)
+}
 
 private val CYCLE_KEY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
 
@@ -40,18 +68,25 @@ private fun clampedDate(year: Int, month: Int, day: Int): LocalDate {
 
 /**
  * Returns the first due date for a student.
- * Rule: the fee is due starting from exactly 1 month after the joining date.
- * e.g. joined July 1 → first due August 1
- *      joined July 15 → first due August 15
+ * Rule: cycle 1 starts directly on the joining date.
+ * e.g. joined July 21 → first cycle starts July 21 (runs 21 Jul – 21 Aug)
  */
 fun firstDueDate(joiningDate: LocalDate): LocalDate {
-    val next = joiningDate.plusMonths(1)
-    return clampedDate(next.year, next.monthValue, joiningDate.dayOfMonth)
+    return joiningDate
 }
 
 /**
- * Given today's date, returns the cycleKey (due date) of the currently active
- * billing cycle. If today is before the first due date, returns the first due date.
+ * Returns the due date for the cycle following the given current due date.
+ */
+fun nextCycleDueDate(joiningDate: LocalDate, currentDueDate: LocalDate): LocalDate {
+    val cycleDay = joiningDate.dayOfMonth
+    val next = currentDueDate.plusMonths(1)
+    return clampedDate(next.year, next.monthValue, cycleDay)
+}
+
+/**
+ * Given today's date, returns the cycle start (due date) of the currently active
+ * billing cycle. If today is before joining date, returns joining date.
  */
 fun currentCycleDueDate(joiningDate: LocalDate, today: LocalDate): LocalDate {
     val first = firstDueDate(joiningDate)
@@ -81,34 +116,62 @@ fun computeFeeStatus(
     today: LocalDate = LocalDate.now()
 ): FeeStatus {
     val first = firstDueDate(joiningDate)
+    val firstEnd = nextCycleDueDate(joiningDate, first)
 
-    // Student hasn't reached first due date yet
+    // Student hasn't reached joining date yet
     if (today.isBefore(first)) {
         val cycleKey = first.format(CYCLE_KEY_FMT)
-        // Check if they already paid in advance for the upcoming cycle
         val paidInAdvance = payments.any { it.forCycleKey == cycleKey }
+        val nextDue = firstEnd
+        val nextEnd = nextCycleDueDate(joiningDate, nextDue)
+        val nextKey = nextDue.format(CYCLE_KEY_FMT)
         return if (paidInAdvance)
-            FeeStatus(FeeState.PAID, cycleKey, first)
+            FeeStatus(FeeState.PAID, cycleKey, first, firstEnd, nextCycleKey = nextKey, nextDueDate = nextDue, nextCycleEndDate = nextEnd)
         else
-            FeeStatus(FeeState.UPCOMING, cycleKey, first)
+            FeeStatus(FeeState.UPCOMING, cycleKey, first, firstEnd, nextCycleKey = nextKey, nextDueDate = nextDue, nextCycleEndDate = nextEnd)
     }
 
     val dueDate = currentCycleDueDate(joiningDate, today)
+    val cycleEndDate = nextCycleDueDate(joiningDate, dueDate)
     val cycleKey = dueDate.format(CYCLE_KEY_FMT)
+    val nextDue = cycleEndDate
+    val nextEndDate = nextCycleDueDate(joiningDate, nextDue)
+    val nextKey = nextDue.format(CYCLE_KEY_FMT)
 
     val paidThisCycle = payments.any { it.forCycleKey == cycleKey }
     if (paidThisCycle) {
-        return FeeStatus(FeeState.PAID, cycleKey, dueDate)
+        // If current cycle is paid, check if subsequent cycles are paid to determine the next upcoming cycle
+        var activePaidDue = dueDate
+        var activePaidEnd = cycleEndDate
+        var activeNextDue = nextDue
+        var activeNextEnd = nextEndDate
+        var activeNextKey = nextKey
+        while (payments.any { it.forCycleKey == activeNextKey }) {
+            activePaidDue = activeNextDue
+            activePaidEnd = activeNextEnd
+            activeNextDue = activeNextEnd
+            activeNextEnd = nextCycleDueDate(joiningDate, activeNextDue)
+            activeNextKey = activeNextDue.format(CYCLE_KEY_FMT)
+        }
+        return FeeStatus(
+            state = FeeState.PAID,
+            cycleKey = activePaidDue.format(CYCLE_KEY_FMT),
+            dueDate = activePaidDue,
+            cycleEndDate = activePaidEnd,
+            nextCycleKey = activeNextKey,
+            nextDueDate = activeNextDue,
+            nextCycleEndDate = activeNextEnd
+        )
     }
 
     val graceEnd = dueDate.plusDays(gracePeriodDays.toLong())
     return when {
         today.isAfter(graceEnd) -> {
             val overdueDays = ChronoUnit.DAYS.between(graceEnd, today)
-            FeeStatus(FeeState.OVERDUE, cycleKey, dueDate, overdueDays)
+            FeeStatus(FeeState.OVERDUE, cycleKey, dueDate, cycleEndDate, overdueDays, nextCycleKey = nextKey, nextDueDate = nextDue, nextCycleEndDate = nextEndDate)
         }
-        !today.isBefore(dueDate) -> FeeStatus(FeeState.DUE, cycleKey, dueDate)
-        else -> FeeStatus(FeeState.UPCOMING, cycleKey, dueDate)
+        !today.isBefore(dueDate) -> FeeStatus(FeeState.DUE, cycleKey, dueDate, cycleEndDate, nextCycleKey = nextKey, nextDueDate = nextDue, nextCycleEndDate = nextEndDate)
+        else -> FeeStatus(FeeState.UPCOMING, cycleKey, dueDate, cycleEndDate, nextCycleKey = nextKey, nextDueDate = nextDue, nextCycleEndDate = nextEndDate)
     }
 }
 
@@ -117,13 +180,7 @@ fun computeFeeStatusFor(student: Student, payments: List<Payment>, today: LocalD
 
 /**
  * Builds the complete month-by-month payment history for a student from their
- * first due date up to and including today's active cycle.
- *
- * Each month either shows:
- *  - PAID   → payment was recorded for that cycle
- *  - OVERDUE → due date has passed, no payment (i.e. "Delay")
- *  - DUE    → currently due, within grace period
- *  - UPCOMING → future cycle not yet due
+ * first due date up to and including the next upcoming cycle.
  */
 fun buildMonthHistory(
     student: Student,
@@ -136,42 +193,49 @@ fun buildMonthHistory(
     val graceDays = student.gracePeriodDays.toLong()
     val result = mutableListOf<MonthHistory>()
 
-    // If today is before the first due date, only show history if advance payment was made
-    if (today.isBefore(first)) {
-        val key = first.format(CYCLE_KEY_FMT)
-        val payment = paymentMap[key]
-        if (payment != null) {
-            result.add(MonthHistory(key, first, FeeState.PAID, payment, 0))
+    // Determine the cutoff cycle date: include up to 1 month past current cycle or latest paid cycle
+    val latestPaymentCycle = payments.mapNotNull { p ->
+        try {
+            val ym = YearMonth.parse(p.forCycleKey)
+            clampedDate(ym.year, ym.monthValue, cycleDay)
+        } catch (e: Exception) {
+            null
         }
-        return result
-    }
+    }.maxOrNull()
 
+    val currentCycle = if (today.isBefore(first)) first else currentCycleDueDate(student.joiningDate, today)
+    val cutoffCycle = if (latestPaymentCycle != null && latestPaymentCycle.isAfter(currentCycle)) {
+        nextCycleDueDate(student.joiningDate, latestPaymentCycle)
+    } else {
+        nextCycleDueDate(student.joiningDate, currentCycle)
+    }
 
     var cycleDue = first
 
-
-    while (!cycleDue.isAfter(today)) {
+    while (!cycleDue.isAfter(cutoffCycle)) {
         val key = cycleDue.format(CYCLE_KEY_FMT)
         val payment = paymentMap[key]
         val graceEnd = cycleDue.plusDays(graceDays)
+        val cycleEnd = nextCycleDueDate(student.joiningDate, cycleDue)
 
         val state = when {
-            payment != null      -> FeeState.PAID
-            today.isAfter(graceEnd) -> FeeState.OVERDUE
+            payment != null           -> FeeState.PAID
+            today.isBefore(cycleDue)  -> FeeState.UPCOMING
+            today.isAfter(graceEnd)   -> FeeState.OVERDUE
             !today.isBefore(cycleDue) -> FeeState.DUE
-            else                 -> FeeState.UPCOMING
+            else                      -> FeeState.UPCOMING
         }
 
         val daysDelayed = if (state == FeeState.OVERDUE)
             ChronoUnit.DAYS.between(graceEnd, today)
         else 0L
 
-        result.add(MonthHistory(key, cycleDue, state, payment, daysDelayed))
+        result.add(MonthHistory(key, cycleDue, cycleEnd, state, payment, daysDelayed))
 
-        // Advance to next cycle
-        val next = cycleDue.plusMonths(1)
-        cycleDue = clampedDate(next.year, next.monthValue, cycleDay)
+        cycleDue = cycleEnd
     }
 
     return result.reversed() // most recent first
 }
+
+
