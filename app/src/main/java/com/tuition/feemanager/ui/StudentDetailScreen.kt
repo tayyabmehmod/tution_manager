@@ -292,7 +292,7 @@ private fun StatusCard(row: StudentRow, onEditClick: () -> Unit) {
             DetailRow("Monthly Fee", "Rs. ${row.student.monthlyFee}")
             DetailRow("Joining Date", row.student.joiningDate.format(PAID_DATE_FMT))
             DetailRow("Current Cycle", row.status.cycleRangeText)
-            DetailRow("Cycle Due Date", row.status.dueDate.format(PAID_DATE_FMT))
+            DetailRow("Fee Due (Month Completion)", row.status.cycleEndDate.format(PAID_DATE_FMT))
             row.status.nextCycleRangeText?.let {
                 DetailRow("Next Cycle", it)
             }
@@ -538,9 +538,15 @@ private fun MonthHistoryItem(
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF388E3C)
                         )
+                    } else if (entry.state == FeeState.UPCOMING) {
+                        Text(
+                            "Completes on ${entry.cycleEndDate.format(PAID_DATE_FMT)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     } else {
                         Text(
-                            "Due from ${entry.dueDate.format(PAID_DATE_FMT)}",
+                            "Due since ${entry.cycleEndDate.format(PAID_DATE_FMT)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
